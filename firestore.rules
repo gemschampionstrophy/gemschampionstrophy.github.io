@@ -1,23 +1,57 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Organisers who may change teams, fixtures and settings.
-    function isAdmin() {
-      return request.auth != null
-        && request.auth.token.email != null
-        && request.auth.token.email.lower() in ['dallen.olson@gmail.com', 'gems-claude@gemsclaude.com'];
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
     }
-    // Any login you created in Firebase Authentication (sign-up is switched off).
+    function email() {
+      return request.auth.token.email.lower();
+    }
+    // Organisers who may change teams, fixtures, settings and access.
+    function isAdmin() {
+      return signedIn() && email() in ['dallen.olson@gmail.com', 'gems-claude@gemsclaude.com'];
+    }
+    // Coaches and referees are listed by the organiser in /access/{email}.
+    // Their email must be confirmed, because anyone can create an account.
+    function accessPath() {
+      return /databases/$(database)/documents/access/$(email());
+    }
+    function hasAccess() {
+      return signedIn() && request.auth.token.email_verified == true && exists(accessPath());
+    }
     function isReferee() {
-      return request.auth != null;
+      return isAdmin() || (hasAccess() && get(accessPath()).data.referee == true);
+    }
+    function coachesTeam(teamId) {
+      return hasAccess() && teamId in get(accessPath()).data.teams;
+    }
+    function rostersLocked() {
+      return get(/databases/$(database)/documents/setup/config).data.get('rosterLock', false) == true;
     }
 
-    // Everyone can read; only organisers can change the setup.
+    // Tournament settings, teams and fixtures: everyone reads, organisers write.
     match /setup/{doc} {
       allow read: if true;
       allow write: if isAdmin();
     }
-    // Game status (live / final): readable by all, written by referees.
+    // Who is a coach or referee. Private: organisers, and each person reading their own entry.
+    match /access/{userEmail} {
+      allow read: if isAdmin() || (signedIn() && email() == userEmail);
+      allow write: if isAdmin();
+    }
+    // Team lists. Everyone reads (referees pick scorers from them).
+    // A coach can change only their own team's list, and only until lists are locked.
+    match /rosters/{teamId} {
+      allow read: if true;
+      allow write: if isAdmin();
+      allow create, update: if coachesTeam(teamId) && !rostersLocked()
+        && request.resource.data.keys().hasOnly(['grade', 'team', 'players', 'ts'])
+        && request.resource.data.players is list
+        && request.resource.data.players.size() <= 30
+        && (resource == null || (request.resource.data.team == resource.data.team
+                                 && request.resource.data.grade == resource.data.grade));
+    }
+    // Game status (live / final): written by referees.
     match /games/{gameId} {
       allow read: if true;
       allow write: if isReferee();
