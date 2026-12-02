@@ -227,7 +227,8 @@ function defaultCfg(){return{
   points:{win:3,draw:1,loss:0},
   scoring:{td:6,pat1:1,pat2:2},
   referees:[],assign:{},
-  start:"08:00",slot:30,brk:15,pitches:["Pitch 1","Pitch 2","Pitch 3","Pitch 4","Pitch 5","Pitch 6","Pitch 7","Pitch 8"],ko:"cup",third:true,
+  slot:30,pitches:["Field 1","Field 2","Field 3","Field 4","Field 5","Field 6","Field 7","Field 8"],
+  sessions:[{name:"Morning",start:"08:30",grades:["u13b","u13g"]},{name:"Afternoon",start:"12:30",grades:["u15b","u15g"]}],
   grades:GRADE_DEFS.map(([key,name])=>({key,name,teams:[]}))
 };}
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
@@ -251,48 +252,49 @@ function toMin(s){const m=/^(\d{1,2}):(\d{2})/.exec(s||"");return m?(+m[1])*60+(
 function fmtT(min){min=Math.round(min);let h=Math.floor(min/60)%24,m=min%60;const ap=h>=12?"PM":"AM";h=h%12||12;return h+":"+String(m).padStart(2,"0")+" "+ap}
 let toastT;function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,3200)}
 
-/* ---------- fixtures: pools of 4, all grades sharing one set of pitches ---------- */
+/* ---------- format ----------
+   Each age group plays a session of 6 rounds on the shared fields.
+   12 teams: 4 pools of 3 (games in rounds 1-3). Each finishing position plays off: A v D and B v C semi-finals (round 5), then placing games (round 6).
+   8 teams: 2 pools of 4 (rounds 1, 2 and 4). Same positions meet: 5th-8th place games in round 5, final and 3rd/4th in round 6.
+   Nobody plays three games in a row. */
 function range(a,b){const r=[];for(let i=a;i<=b;i++)r.push(i);return r}
-// round-robin rounds for a pool of n teams (1-based team numbers); pools of 3 get a bye each round
 function rrRounds(n){let t=range(1,n);if(t.length%2)t.push(null);const m=t.length,R=[];
   for(let r=0;r<m-1;r++){const g=[];for(let i=0;i<m/2;i++){const a=t[i],b=t[m-1-i];if(a&&b)g.push([a,b])}R.push(g);t=[t[0],t[m-1]].concat(t.slice(1,m-1))}return R}
-const PL="ABCDEFGH";const BR=[["C","Cup"],["P","Plate"],["B","Bowl"],["S","Shield"]];
-// split n teams into pools of 4 (any remainder spread as pools of 3 or 5)
-function poolSizes(n){if(n<4)return[];const k=Math.max(1,Math.round(n/4));const base=Math.floor(n/k),x=n%k;return range(0,k-1).map(i=>base+(i<x?1:0))}
+const PL="ABCDEFGH";
+function ord(n){const v=n%100;return n+((v>=11&&v<=13)?"th":({1:"st",2:"nd",3:"rd"}[n%10]||"th"))}
 function gradeTeams(g){return (g.teams||[]).filter(t=>t.name&&String(t.name).trim())}
-function pitchList(c){const p=(c.pitches||[]).map(x=>String(x).trim()).filter(Boolean);return p.length?p:["Pitch 1","Pitch 2"]}
-function bracketsFor(c,n){if(n<4)return[];return BR.slice(0,c.ko==="all"?Math.min(BR.length,Math.floor(n/4)):1)}
+function pitchList(c){const p=(c.pitches||[]).map(x=>String(x).trim()).filter(Boolean);return p.length?p:["Field 1","Field 2"]}
+const ROUNDS={p3:{pool:[1,2,3],sf:5,fin:6},p4:{pool:[1,2,4],low:5,high:6}};
+function gradeShape(g){const teams=gradeTeams(g),n=teams.length;if(n<4)return{n,teams,ok:false,pools:[]};
+  const fmt=(n%3===0&&n>=9)?"p3":"p4";const size=fmt==="p3"?3:4;const k=Math.max(1,Math.round(n/size));const base=Math.floor(n/k),x=n%k;
+  let off=0;const pools=range(0,k-1).map(i=>{const sz=base+(i<x?1:0);const ts=teams.slice(off,off+sz);off+=sz;return{letter:PL[i],teams:ts,rounds:rrRounds(sz)}});
+  return{n,teams,ok:true,fmt,pools}}
+const POSNAME=["","winner","runner-up","3rd","4th"];
+function posLabel(L,pos){return "Pool "+L+" "+(POSNAME[pos]||ord(pos))}
+// play-off pairs: A v D, B v C (with 2 pools: A v B)
+function pairsOf(k){return k>=4?[[0,3],[1,2]]:k===2?[[0,1]]:[]}
+function koShape(sh){const out=[];if(!sh.ok)return out;const k=sh.pools.length;const maxSz=Math.max.apply(null,sh.pools.map(p=>p.teams.length));
+  if(sh.fmt==="p3"&&k===4){for(let pos=1;pos<=maxSz;pos++){const lo=(pos-1)*4+1;const grp=ord(lo)+"–"+ord(lo+3);
+      out.push({code:"T"+pos+"S1",label:grp+" semi-final 1",round:5,pos,kind:"sf",pair:[0,3],grp},{code:"T"+pos+"S2",label:grp+" semi-final 2",round:5,pos,kind:"sf",pair:[1,2],grp},
+        {code:"T"+pos+"F",label:pos===1?"Final":ord(lo)+"/"+ord(lo+1)+" place",round:6,pos,kind:"fin",place:lo,grp},{code:"T"+pos+"P",label:ord(lo+2)+"/"+ord(lo+3)+" place",round:6,pos,kind:"third",place:lo+2,grp})}}
+  else if(k===2){for(let pos=1;pos<=maxSz;pos++){const place=(pos-1)*2+1;out.push({code:"X"+pos,label:pos===1?"Final":ord(place)+"/"+ord(place+1)+" place",round:pos<=2?6:5,pos,kind:"cross",place})}}
+  else if(k===1){out.push({code:"X1",label:"Final",round:6,pos:1,kind:"top2",place:1})}
+  return out}
+function sessionsOf(c){const ss=(c.sessions&&c.sessions.length)?c.sessions:[{name:"",start:"08:00",grades:c.grades.map(g=>g.key)}];return ss}
+function sessionIndex(c,g){const ss=sessionsOf(c);const i=ss.findIndex(x=>(x.grades||[]).includes(g.key));return i<0?ss.length-1:i}
 let SCHED={sig:"",val:null};
 function schedule(c){
-  const sig=JSON.stringify([pitchList(c),c.start,c.slot,c.brk,c.ko,c.third,c.grades.map(g=>gradeTeams(g).length)]);
+  const sig=JSON.stringify([pitchList(c),c.slot,sessionsOf(c),c.grades.map(g=>[g.key,gradeTeams(g).length])]);
   if(SCHED.sig===sig)return SCHED.val;
-  const P=pitchList(c),np=P.length,len=+c.slot||30,st=toMin(c.start);
-  const units=[];
-  c.grades.forEach((g,gi)=>poolSizes(gradeTeams(g).length).forEach((sz,pi)=>{const R=rrRounds(sz);R.forEach((gm,ri)=>units.push({gi,pi,ri,n:gm.length,key:gi+"-"+pi,tot:R.length}))}));
-  // fill each time slot with whole pool rounds; a pool never plays two slots in a row if it can be avoided
-  const at={},next={},last={};let rem=units.slice(),slot=0;
-  while(rem.length&&slot<300){slot++;let free=np;const used=new Set();
-    for(const strict of [true,false]){
-      const cands=rem.filter(u=>u.ri===(next[u.key]||0)&&!used.has(u.key)&&(!strict||last[u.key]!==slot-1));
-      cands.sort((a,b)=>((b.tot-b.ri)-(a.tot-a.ri))||(a.gi-b.gi)||(a.pi-b.pi));
-      for(const u of cands){if(u.n>free||used.has(u.key))continue;at[u.key+"-"+u.ri]={slot,pitch:np-free};free-=u.n;used.add(u.key);last[u.key]=slot;next[u.key]=u.ri+1;rem.splice(rem.indexOf(u),1)}}
-    if(free===np&&rem.length){rem.forEach(u=>{at[u.key+"-"+u.ri]={slot,pitch:0}});break}}
-  const poolSlots=slot;const kst=st+poolSlots*len+(+c.brk||0);
-  // knockouts after a break: all semi-finals first, then placing games, Cup finals last
-  const list=[];
-  c.grades.forEach((g,gi)=>bracketsFor(c,gradeTeams(g).length).forEach(([b],bi)=>{
-    list.push({id:g.key+"-"+b+"SF1",ph:0,bi,gi},{id:g.key+"-"+b+"SF2",ph:0,bi,gi});
-    if(c.third!==false)list.push({id:g.key+"-"+b+"3P",ph:1,bi,gi,third:1});list.push({id:g.key+"-"+b+"F",ph:1,bi,gi})}));
-  const rank=x=>x.ph===0?x.bi:100+(x.third?0:10)+(10-x.bi);
-  list.sort((a,b)=>rank(a)-rank(b)||a.gi-b.gi);
-  // each game goes in the earliest round that has a free pitch and comes after its semi-finals
-  const ko={},sfSlot={},cap={};let koSlots=0;
-  list.forEach(x=>{let k=x.ph===1?(sfSlot[x.gi+"-"+x.bi]||0)+1:1;while((cap[k]||0)>=np)k++;
-    ko[x.id]={time:kst+(k-1)*len,pitch:P[cap[k]||0]};cap[k]=(cap[k]||0)+1;koSlots=Math.max(koSlots,k);
-    if(x.ph===0)sfSlot[x.gi+"-"+x.bi]=Math.max(sfSlot[x.gi+"-"+x.bi]||0,k)});
-  const val={P,len,start:st,poolSlots,koStart:kst,koSlots,end:list.length?kst+koSlots*len:st+poolSlots*len,
-    poolAt:(gi,pi,ri)=>{const a=at[gi+"-"+pi+"-"+ri];return a?{time:st+(a.slot-1)*len,pi:a.pitch}:{time:st,pi:0}},ko};
-  SCHED={sig,val};return val}
+  const P=pitchList(c),len=+c.slot||30,at={},info=[];
+  sessionsOf(c).forEach((ss,si)=>{const st=toMin(ss.start);const per={};const gs=c.grades.filter(g=>sessionIndex(c,g)===si);
+    gs.forEach(g=>{const sh=gradeShape(g);if(!sh.ok)return;const R=ROUNDS[sh.fmt];
+      sh.pools.forEach(p=>p.rounds.forEach((gm,ri)=>gm.forEach((pair,m)=>{const r=R.pool[ri]||(ri+1);(per[r]=per[r]||[]).push(g.key+"-"+p.letter+(ri+1)+(m+1))})))});
+    gs.forEach(g=>{koShape(gradeShape(g)).sort((a,b)=>(a.place||0)-(b.place||0)).forEach(k=>{(per[k.round]=per[k.round]||[]).push(g.key+"-"+k.code)})});
+    const rounds=Math.max(0,...Object.keys(per).map(Number));let peak=0;
+    for(let r=1;r<=rounds;r++){(per[r]||[]).forEach((id,f)=>{at[id]={time:st+(r-1)*len,pitch:P[f]||("Extra field "+(f+1-P.length)),round:r,session:si}});peak=Math.max(peak,(per[r]||[]).length)}
+    info.push({name:ss.name||"",start:st,end:st+rounds*len,rounds,peak,grades:gs.map(g=>g.name)})});
+  const val={P,len,at,info};SCHED={sig,val};return val}
 
 /* ---------- tournament model ---------- */
 function gameObj(c,gkey,id,label,pool,time,pitch,a,b,aPh,bPh){
@@ -302,43 +304,54 @@ function gameObj(c,gkey,id,label,pool,time,pitch,a,b,aPh,bPh){
 function winnerOf(g){return g&&g.status==="final"&&g.ready&&g.sa!==g.sb?(g.sa>g.sb?g.a:g.b):null}
 function loserOf(g){return g&&g.status==="final"&&g.ready&&g.sa!==g.sb?(g.sa>g.sb?g.b:g.a):null}
 function cmpRow(x,y){return (y.pts-x.pts)||((y.pf-y.pa)-(x.pf-x.pa))||(y.pf-x.pf)||(x.order-y.order)}
+// pool order: points; two teams level -> head-to-head; otherwise point difference, points scored
+function rankPool(list,h2h){list.sort(cmpRow);const out=[];let i=0;
+  while(i<list.length){let j=i;while(j+1<list.length&&list[j+1].pts===list[i].pts)j++;const grp=list.slice(i,j+1);
+    if(grp.length===2){const r=h2h[grp[0].name+"|"+grp[1].name];if(r<0)grp.reverse()}
+    out.push(...grp);i=j+1}
+  return out}
 function model(c,gi){
-  const g=c.grades[gi];const teams=gradeTeams(g);const n=teams.length;
-  const M={g,gi,n,teams,ok:n>=4,pools:[],pool:[],po:[],standings:{},complete:false,brackets:[],seeds:[],cup:new Set(),medals:{}};
+  const g=c.grades[gi];const sh=gradeShape(g);
+  const M={g,gi,n:sh.n||0,teams:sh.teams||[],ok:!!sh.ok,fmt:sh.fmt,pools:[],pool:[],po:[],standings:{},complete:false,koGroups:[],placings:[],cup:new Set(),medals:{}};
   if(!M.ok)return M;
-  const Sd=schedule(c);const sizes=poolSizes(n);let off=0;const rows={};
-  sizes.forEach((sz,pi)=>{const L=PL[pi];const ts=teams.slice(off,off+sz);
-    ts.forEach((t,k)=>{rows[t.name]={name:t.name,school:t.school||"",pool:L,p:0,w:0,d:0,l:0,pf:0,pa:0,pts:0,order:off+k}});off+=sz;
-    M.pools.push({letter:L,size:sz});
-    rrRounds(sz).forEach((gm,ri)=>{const t=Sd.poolAt(gi,pi,ri);
-      gm.forEach(([a,b],m)=>M.pool.push(gameObj(c,g.key,g.key+"-"+L+(ri+1)+(m+1),"Pool "+L+" · Round "+(ri+1),L,t.time,Sd.P[t.pi+m]||Sd.P[0],ts[a-1].name,ts[b-1].name)))})});
+  const Sd=schedule(c);const T=id=>Sd.at[id]||{time:0,pitch:""};const rows={};const h2h={};let off=0;const poolDone={};
+  sh.pools.forEach(p=>{p.teams.forEach((t,k)=>{rows[t.name]={name:t.name,pool:p.letter,p:0,w:0,d:0,l:0,pf:0,pa:0,pts:0,order:off+k}});off+=p.teams.length;
+    M.pools.push({letter:p.letter,size:p.teams.length});
+    p.rounds.forEach((gm,ri)=>gm.forEach(([a,b],m)=>{const id=g.key+"-"+p.letter+(ri+1)+(m+1);const t=T(id);
+      M.pool.push(gameObj(c,g.key,id,"Pool "+p.letter,p.letter,t.time,t.pitch,p.teams[a-1].name,p.teams[b-1].name))}))});
   M.pool.sort((x,y)=>(x.time-y.time)||String(x.pitch).localeCompare(String(y.pitch),undefined,{numeric:true}));
   const W=+c.points.win||0,D=+c.points.draw||0,Ls=+c.points.loss||0;
   M.pool.forEach(x=>{if(x.status!=="final")return;const A=rows[x.a],B=rows[x.b];if(!A||!B)return;
-    A.p++;B.p++;A.pf+=x.sa;A.pa+=x.sb;B.pf+=x.sb;B.pa+=x.sa;
-    if(x.sa>x.sb){A.w++;B.l++;A.pts+=W;B.pts+=Ls}else if(x.sb>x.sa){B.w++;A.l++;B.pts+=W;A.pts+=Ls}else{A.d++;B.d++;A.pts+=D;B.pts+=D}});
-  M.pools.forEach(p=>{M.standings[p.letter]=Object.values(rows).filter(r=>r.pool===p.letter).sort(cmpRow)});
+    A.p++;B.p++;A.pf+=x.sa;A.pa+=x.sb;B.pf+=x.sb;B.pa+=x.sa;const r=Math.sign(x.sa-x.sb);h2h[x.a+"|"+x.b]=r;h2h[x.b+"|"+x.a]=-r;
+    if(r>0){A.w++;B.l++;A.pts+=W;B.pts+=Ls}else if(r<0){B.w++;A.l++;B.pts+=W;A.pts+=Ls}else{A.d++;B.d++;A.pts+=D;B.pts+=D}});
+  M.pools.forEach(p=>{M.standings[p.letter]=rankPool(Object.values(rows).filter(r=>r.pool===p.letter),h2h);
+    poolDone[p.letter]=M.pool.filter(x=>x.pool===p.letter).every(x=>x.status==="final");
+    const top=M.standings[p.letter][0];if(top&&top.p>0)M.cup.add(top.name)});
   M.complete=M.pool.every(x=>x.status==="final");
-  // seeding: every pool winner first, then every runner-up, and so on; within a tier by points, point difference, points scored
-  const maxSz=Math.max.apply(null,sizes);for(let pos=0;pos<maxSz;pos++)M.seeds.push(...M.pools.map(p=>M.standings[p.letter][pos]).filter(Boolean).sort(cmpRow));
-  M.seeds.slice(0,4).forEach(r=>M.cup.add(r.name));
-  bracketsFor(c,n).forEach(([code,bn],bi)=>{const s=M.seeds.slice(bi*4,bi*4+4);const ok=M.complete&&s.length===4;
-    let pr=[[0,3],[1,2]];if(ok&&s[0].pool===s[3].pool)pr=[[0,2],[1,3]];   // avoid a semi-final rematch from the same pool
-    const nm=i=>ok?s[i].name:"",lab=i=>bn+" seed "+(i+1);
-    const mk=(suf,label,a,b,aP,bP)=>{const id=g.key+"-"+code+suf;const t=Sd.ko[id]||{time:Sd.koStart,pitch:""};return gameObj(c,g.key,id,bn+" "+label,"KO",t.time,t.pitch,a,b,aP,bP)};
-    const sf1=mk("SF1","semi-final 1",nm(pr[0][0]),nm(pr[0][1]),lab(pr[0][0]),lab(pr[0][1]));
-    const sf2=mk("SF2","semi-final 2",nm(pr[1][0]),nm(pr[1][1]),lab(pr[1][0]),lab(pr[1][1]));
-    const fin=mk("F","final",winnerOf(sf1)||"",winnerOf(sf2)||"","Winner "+bn+" SF1","Winner "+bn+" SF2");
-    const third=c.third!==false?mk("3P","3rd place",loserOf(sf1)||"",loserOf(sf2)||"","Loser "+bn+" SF1","Loser "+bn+" SF2"):null;
-    M.brackets.push({code,name:bn,sf1,sf2,fin,third,first:winnerOf(fin),second:loserOf(fin),thirdPlace:third?winnerOf(third):null});
-    M.po.push(sf1,sf2);if(third)M.po.push(third);M.po.push(fin)});
-  M.po.sort((x,y)=>x.time-y.time);
-  const cup=M.brackets[0];if(cup)M.medals={gold:cup.first,silver:cup.second,bronze:cup.thirdPlace};
+  const L=M.pools.map(p=>p.letter);const at=(li,pos)=>poolDone[L[li]]&&M.standings[L[li]][pos-1]?M.standings[L[li]][pos-1].name:"";
+  const mk=(k,a,b,aP,bP)=>{const id=g.key+"-"+k.code;const t=T(id);const x=gameObj(c,g.key,id,k.label,"KO",t.time,t.pitch,a,b,aP,bP);x.place=k.place;x.isFinal=k.label==="Final";return x};
+  const ks=koShape(sh);const placings=[];
+  if(sh.fmt==="p3"&&L.length===4){
+    const tiers={};ks.forEach(k=>{(tiers[k.pos]=tiers[k.pos]||{})[k.kind]=k});
+    Object.keys(tiers).forEach(pos=>{pos=+pos;const t=tiers[pos];
+      const sf=[t.sf,(tiers[pos]||{}).sf];
+      const s1k=ks.find(k=>k.code==="T"+pos+"S1"),s2k=ks.find(k=>k.code==="T"+pos+"S2");
+      const sf1=mk(s1k,at(0,pos),at(3,pos),posLabel(L[0],pos),posLabel(L[3],pos));
+      const sf2=mk(s2k,at(1,pos),at(2,pos),posLabel(L[1],pos),posLabel(L[2],pos));
+      const fin=mk(t.fin,winnerOf(sf1)||"",winnerOf(sf2)||"","Winner SF1","Winner SF2");
+      const thd=mk(t.third,loserOf(sf1)||"",loserOf(sf2)||"","Loser SF1","Loser SF2");
+      M.koGroups.push({title:s1k.grp+" play-off",games:[sf1,sf2,fin,thd]});M.po.push(sf1,sf2,fin,thd);
+      const lo=t.fin.place;placings[lo-1]=winnerOf(fin);placings[lo]=loserOf(fin);placings[lo+1]=winnerOf(thd);placings[lo+2]=loserOf(thd)})}
+  else{const games=ks.map(k=>{const x=k.kind==="top2"?mk(k,at(0,1),at(0,2),posLabel(L[0],1),posLabel(L[0],2)):mk(k,at(0,k.pos),at(1,k.pos),posLabel(L[0],k.pos),posLabel(L[1],k.pos));
+      placings[k.place-1]=winnerOf(x);placings[k.place]=loserOf(x);return x});
+    if(games.length)M.koGroups.push({title:"Placing games",games});M.po.push(...games)}
+  M.po.sort((x,y)=>(x.time-y.time)||(x.place||0)-(y.place||0));
+  M.placings=placings;M.medals={gold:placings[0],silver:placings[1],bronze:placings[2]};
   return M}
-function formatText(c,M){const k=M.pools.length;const sz=M.pools.map(p=>p.size);
-  const pools=k===1?"1 pool of "+sz[0]:k+" pools ("+(sz.every(x=>x===sz[0])?"of "+sz[0]:sz.join(", "))+")";
-  const cupRule=k===1?"the top 4 reach the Cup semi-finals":k===2?"the top 2 in each pool reach the Cup semi-finals":k===3?"the 3 pool winners and the best runner-up reach the Cup semi-finals":k===4?"the 4 pool winners reach the Cup semi-finals":"the best 4 teams across the pools reach the Cup semi-finals";
-  return pools+" · "+cupRule+(M.brackets.length>1?"; everyone else plays on in the "+M.brackets.slice(1).map(b=>b.name).join(" and "):"")}
+function formatText(c,M){const k=M.pools.length,sz=M.pools[0]?M.pools[0].size:0;
+  if(M.fmt==="p3"&&k===4)return "4 pools of 3 · pool winners play off for 1st–4th, runners-up for 5th–8th, 3rd-placed teams for 9th–12th (A v D, B v C)";
+  if(k===2)return "2 pools of "+sz+" · pool winners meet in the final, runners-up play for 3rd, and so on";
+  return k+(k>1?" pools":" pool")}
 function allGames(c){const out=[];c.grades.forEach((g,gi)=>{const M=model(c,gi);M.pool.concat(M.po).forEach(x=>out.push(Object.assign({gname:g.name,gi},x)))});return out}
 function findGame(id){return allGames(cfg()).find(x=>x.id===id)}
 function myEmail(){return S.authUser&&S.authUser.email?S.authUser.email.toLowerCase():""}
@@ -400,17 +413,17 @@ function viewLive(){const c=cfg();
   Object.keys(M.standings).forEach(p=>{
     out+=(M.pools.length>1?'<h3>Pool '+p+'</h3>':'')+'<div class="tablewrap"><table><thead><tr><th>#</th><th class="l">Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th class="hm">PF</th><th class="hm">PA</th><th>PD</th><th>Pts</th></tr></thead><tbody>'+
     M.standings[p].map((r,i)=>'<tr class="'+(M.cup.has(r.name)?"q":"")+'"><td>'+(i+1)+'</td><td class="l team">'+esc(r.name)+'</td><td>'+r.p+'</td><td>'+r.w+'</td><td>'+r.d+'</td><td>'+r.l+'</td><td class="hm">'+r.pf+'</td><td class="hm">'+r.pa+'</td><td>'+((r.pf-r.pa)>0?"+":"")+(r.pf-r.pa)+'</td><td class="pts">'+r.pts+'</td></tr>').join("")+'</tbody></table></div>'});
-  out+='<div class="small muted">Only final games count. Ranked by points, then point difference, then points scored. Shaded teams are currently in a Cup semi-final spot.</div></section>';
+  out+='<div class="small muted">Only final games count. Ranked by points, then head-to-head (if two teams are level), then point difference, then points scored. Shaded: currently top of the pool.</div></section>';
   // knockouts
   const mc=(x,cls)=>{if(!x)return "";const w=winnerOf(x);return '<div class="match '+(cls||"")+'"><div class="hd"><b>'+esc(x.label)+'</b>'+statusPill(x)+'</div>'+
     '<div class="ln"><span>'+teamName(x.a,x.aT,w&&w===x.a)+'</span><span>'+(x.status==="scheduled"?"":x.sa)+'</span></div>'+
     '<div class="ln"><span>'+teamName(x.b,x.bT,w&&w===x.b)+'</span><span>'+(x.status==="scheduled"?"":x.sb)+'</span></div>'+
     '<div class="small muted">'+esc(fmtT(x.time))+' · '+esc(x.pitch)+(x.status==="final"&&x.ready&&x.sa===x.sb?' · Level: the referee needs to add the overtime score':'')+'</div></div>'};
-  out+='<section class="card stack"><div class="row between"><h2>Knockouts</h2>'+(M.complete?'':'<span class="small muted">Semi-finals fill in when every pool game in this grade is final</span>')+'</div>';
-  M.brackets.forEach((B,bi)=>{out+=(M.brackets.length>1?'<h3>'+esc(B.name)+'</h3>':'')+'<div class="bracket">'+mc(B.sf1)+mc(B.sf2)+'</div><div class="bracket">'+mc(B.fin,bi===0?"final":"")+mc(B.third)+'</div>';
-    if(bi>0&&B.first)out+='<div class="small"><b>'+esc(B.name)+' winner:</b> '+esc(B.first)+'</div>'});
-  out+='<div class="podium"><div class="medal gold"><div class="k">Cup champion</div><div class="v">'+esc(M.medals.gold||"–")+'</div></div><div class="medal"><div class="k">Runner-up</div><div class="v">'+esc(M.medals.silver||"–")+'</div></div><div class="medal"><div class="k">3rd place</div><div class="v">'+esc(M.medals.bronze||"–")+'</div></div></div>'+
-    '<div class="small muted">Seeding: pool winners first, then runners-up, and so on, each ranked by points, point difference and points scored. Seed 1 plays seed 4 and seed 2 plays seed 3, unless that repeats a pool game.</div></section>';
+  out+='<section class="card stack"><div class="row between"><h2>Play-offs</h2>'+(M.complete?'':'<span class="small muted">Teams fill in as soon as their pools have finished</span>')+'</div>';
+  M.koGroups.forEach(G=>{out+='<h3>'+esc(G.title)+'</h3><div class="bracket">'+G.games.map(x=>mc(x,x.isFinal?"final":"")).join("")+'</div>'});
+  out+='<div class="podium"><div class="medal gold"><div class="k">Champion</div><div class="v">'+esc(M.medals.gold||"–")+'</div></div><div class="medal"><div class="k">Runner-up</div><div class="v">'+esc(M.medals.silver||"–")+'</div></div><div class="medal"><div class="k">3rd place</div><div class="v">'+esc(M.medals.bronze||"–")+'</div></div></div>';
+  if(M.placings.some(Boolean))out+='<h3>Final placings</h3><div class="tablewrap"><table><tbody>'+M.placings.map((t,i)=>'<tr><td>'+ord(i+1)+'</td><td class="l team">'+(t?esc(t):'<span class="ph">To be decided</span>')+'</td></tr>').join("")+'</tbody></table></div>';
+  out+='</section>';
   // schedule
   out+='<section class="card stack"><h2>Schedule</h2><div class="games">'+M.pool.map(x=>gameRow(x,false)).join("")+'</div></section>';
   return out}
@@ -546,12 +559,11 @@ function viewSetup(){if(!S.draft){S.draft=draftFrom();S.dirty=false}const d=S.dr
     '<h3>League points</h3><div class="grid">'+fld("Win","points.win",d.points.win,"number",' min="0"')+fld("Draw","points.draw",d.points.draw,"number",' min="0"')+fld("Loss","points.loss",d.points.loss,"number",' min="0"')+'</div>'+
     '<h3>Scoring values</h3><div class="grid">'+fld("Touchdown","scoring.td",d.scoring.td,"number",' min="0"')+fld("1-pt conversion","scoring.pat1",d.scoring.pat1,"number",' min="0"')+fld("2-pt conversion","scoring.pat2",d.scoring.pat2,"number",' min="0"')+'</div>'+
     '<div class="small muted">Scoring values apply to scores entered after you save. Check them against the GEMS rules.</div></section>';
-  const Sd=schedule(d);const pt=(d.pitches||[]).join(", ");
-  out+='<section class="card stack"><h2>Timetable</h2><div class="grid">'+fld("First game","start",d.start,"time")+fld("Slot length (min, incl. changeover)","slot",d.slot,"number",' min="5"')+fld("Break before knockouts (min)","brk",d.brk,"number",' min="0"')+'</div>'+
-    '<label class="f">Pitches (names, separated by commas)<input data-csv="pitches" value="'+esc(pt)+'"></label>'+
-    '<div class="grid"><label class="f">Knockouts<select data-bind="ko"><option value="cup"'+(d.ko!=="all"?' selected':'')+'>Cup only (top 4 per grade)</option><option value="all"'+(d.ko==="all"?' selected':'')+'>Cup, Plate and Bowl (every team plays on)</option></select></label>'+
-    '<label class="row" style="align-self:end"><input type="checkbox" data-bind="third" style="width:auto"'+(d.third!==false?' checked':'')+'> 3rd place games</label></div>'+
-    '<div class="notice small">'+pitchList(d).length+' pitches · pool games '+fmtT(Sd.start)+' to '+fmtT(Sd.start+Sd.poolSlots*Sd.len)+' ('+Sd.poolSlots+' rounds) · knockouts from '+fmtT(Sd.koStart)+' · last game ends <b>'+fmtT(Sd.end)+'</b></div></section>';
+  const Sd=schedule(d);const pt=(d.pitches||[]).join(", ");const nf=pitchList(d).length;
+  out+='<section class="card stack"><h2>Timetable</h2><div class="grid">'+sessionsOf(d).map((ss,si)=>fld(esc((ss.name||"Session "+(si+1))+" start ("+(Sd.info[si]?Sd.info[si].grades.join(", "):"")+")"),"sessions."+si+".start",ss.start,"time")).join("")+
+    fld("Slot length (min, incl. half time and changeover)","slot",d.slot,"number",' min="5"')+'</div>'+
+    '<label class="f">Fields (names, separated by commas)<input data-csv="pitches" value="'+esc(pt)+'"></label>'+
+    Sd.info.map(x=>'<div class="notice small"><b>'+esc(x.name||"Session")+'</b> ('+esc(x.grades.join(", "))+'): '+fmtT(x.start)+' to <b>'+fmtT(x.end)+'</b> · '+x.rounds+' rounds · busiest round uses '+x.peak+' of '+nf+' fields'+(x.peak>nf?' · <b>not enough fields</b>':'')+'</div>').join("")+'</section>';
   const site=location.origin+location.pathname;
   out+='<section class="card stack"><h2>Coach access</h2><label class="row"><input type="checkbox" data-bind="rosterLock" style="width:auto"'+(d.rosterLock?' checked':'')+'> <b>Lock team lists</b>: coaches can no longer change their players</label>'+
     '<div class="small muted">Put each coach\'s email next to their team below, then save. Send coaches this link: <b>'+esc(site)+'#ref</b>. They choose <i>Create an account</i> with that same email, confirm it from their inbox, and a <b>My Team</b> tab appears where they can add and edit their players.</div></section>';
@@ -559,7 +571,7 @@ function viewSetup(){if(!S.draft){S.draft=draftFrom();S.dirty=false}const d=S.dr
     '<div class="small muted">Names are used to assign games. Referees with an email can log in and enter scores: they create an account on the Login tab with that email. Without an email listed, a login can\'t score.</div></section>';
   d.grades.forEach((g,gi)=>{const M=model(d,gi);
     out+='<details class="grade"'+(gi===0?' open':'')+'><summary><h2>'+esc(g.name)+'</h2><span class="small muted">'+M.n+' teams · '+(M.n<4?'needs at least 4':M.pools.length+(M.pools.length>1?' pools':' pool'))+'</span></summary><div class="in">'+
-      '<h3>Teams</h3><div class="small muted">Teams are split into pools of 4 in the order listed: teams 1–4 are Pool A, 5–8 Pool B, 9–12 Pool C, and so on. Reorder or edit them to set the draw. Players go one per line as shirt number then name, e.g. <i>7 Omar Haddad</i>.</div><div>'+
+      '<h3>Teams</h3><div class="small muted">Teams go into pools in the order listed: pools of 3 for 12 teams (1–3 Pool A, 4–6 Pool B…), pools of 4 for 8 teams. Reorder them to change the draw. Players go one per line as shirt number then name, e.g. <i>7 Omar Haddad</i>.</div><div>'+
       (g.teams||[]).map((t,ti)=>'<div class="teamrow"><div class="ix" title="Pool '+(poolOf(g,ti)||"–")+'">'+(ti+1)+'<div class="small">'+(poolOf(g,ti)?'Pool '+poolOf(g,ti):'')+'</div></div>'+
         '<label class="f">Team name<input data-bind="grades.'+gi+'.teams.'+ti+'.name" value="'+esc(t.name)+'"></label>'+
         '<label class="f wide">School / coach<input data-bind="grades.'+gi+'.teams.'+ti+'.school" value="'+esc(t.school||"")+'" placeholder="School, coach name"></label>'+
@@ -574,8 +586,7 @@ function viewSetup(){if(!S.draft){S.draft=draftFrom();S.dirty=false}const d=S.dr
       if(!refs.length)out+='<div class="small muted">Add referee names above, then save, to assign them here.</div>'}
     out+='</div></details>'});
   return out}
-function poolOf(g,ti){const n=gradeTeams(g).length,sz=poolSizes(n);if(!g.teams[ti]||!String(g.teams[ti].name||"").trim())return "";
-  const idx=gradeTeams(g).indexOf(g.teams[ti]);let off=0;for(let i=0;i<sz.length;i++){if(idx<off+sz[i])return PL[i];off+=sz[i]}return ""}
+function poolOf(g,ti){const t=g.teams[ti];if(!t||!String(t.name||"").trim())return "";const sh=gradeShape(g);const p=sh.pools.find(p=>p.teams.includes(t));return p?p.letter:""}
 function setPath(o,path,val){const ks=path.split(".");let cur=o;for(let i=0;i<ks.length-1;i++){const k=ks[i];if(cur[k]==null)cur[k]=/^\d+$/.test(ks[i+1])?[]:{};cur=cur[k]}cur[ks[ks.length-1]]=val}
 function parsePlayers(txt){return txt.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>{const m=/^#?(\d{1,3})[\s,.:\-]+(.+)$/.exec(l);return m?{n:m[1],name:m[2].trim()}:(/^#?\d{1,3}$/.test(l)?{n:l.replace("#",""),name:""}:{n:"",name:l})})}
 function markDirty(){if(!S.dirty){S.dirty=true;const b=document.querySelector('[data-act="save"]');if(b){b.disabled=false;b.textContent="Save setup"}}}
@@ -673,7 +684,7 @@ document.addEventListener("input",ev=>{const el=ev.target;
   else if(el.dataset.players){const [gi,ti]=el.dataset.players.split(".").map(Number);const t=S.draft.grades[gi].teams[ti];t.players=parsePlayers(el.value);S.rosterDirty[t.id]=true;markDirty()}
   else if(el.dataset.list==="referees"){S.draft.refLines=el.value;S.draft.referees=el.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>l.replace(/[,;\s]+[^\s,;]+@[^\s,;]+$/,"").trim()||"Referee");markDirty()}});
 // team-count changes re-render the fixtures table once the field loses focus
-function setupSig(d){return JSON.stringify([d.referees,d.start,d.slot,d.brk,d.pitches,d.ko,d.third,d.grades.map(g=>(g.teams||[]).map(t=>t.name))])}
+function setupSig(d){return JSON.stringify([d.referees,d.slot,d.pitches,d.sessions,d.grades.map(g=>(g.teams||[]).map(t=>t.name))])}
 document.addEventListener("focusout",ev=>{const el=ev.target;if(S.view!=="setup"||!S.draft||!el.dataset||!(el.dataset.bind||el.dataset.list||el.dataset.csv))return;
   const sig=setupSig(S.draft);if(sig===S.sig)return;
   // moving straight to a button (e.g. Save): let the click happen, the action re-renders afterwards
