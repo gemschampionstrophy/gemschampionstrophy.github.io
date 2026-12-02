@@ -229,14 +229,12 @@ tr.me td{background:var(--good);font-weight:700}
 const GRADE_DEFS=[["u13b","U13 Boys"],["u13g","U13 Girls"],["u15b","U15 Boys"],["u15g","U15 Girls"]];
 const TYPES={
   td:{label:"Touchdown",btn:"TD",key:"td"},
-  pat1:{label:"1-pt conversion",btn:"+1",key:"pat1"},
-  pat2:{label:"2-pt conversion",btn:"+2",key:"pat2"},
-  int:{label:"Interception",btn:"INT",key:null}
+  pat1:{label:"Extra point",btn:"+1",key:"pat1"}
 };
 function defaultCfg(){return{
   event:{name:"GEMS Champions Trophy",date:"2026-12-08",venue:"GEMS World Academy, Dubai"},
   points:{win:3,draw:1,loss:0},
-  scoring:{td:6,pat1:1,pat2:2},
+  scoring:{td:6,pat1:1},
   referees:[],assign:{},
   slot:30,pitches:["Field 1","Field 2","Field 3","Field 4","Field 5","Field 6","Field 7","Field 8"],
   sessions:[{name:"Morning",start:"08:30",grades:["u13b","u13g"]},{name:"Afternoon",start:"12:30",grades:["u15b","u15g"]}],
@@ -479,7 +477,7 @@ function scorerRows(filter){const c=cfg();const agg={};
   S.events.forEach(e=>{if(!e.player||(!e.player.n&&!e.player.name))return;if(filter!=="all"&&e.grade!==filter)return;
     const k=e.grade+"|"+e.team+"|"+(e.player.n||"")+"|"+(e.player.name||"");
     const r=agg[k]||(agg[k]={grade:e.grade,team:e.team,n:e.player.n||"",name:e.player.name||"",td:0,conv:0,saf:0,int:0,pts:0});
-    if(e.type==="td")r.td++;else if(e.type==="pat1"||e.type==="pat2")r.conv+=+e.pts||0;else if(e.type==="safety")r.saf++;else if(e.type==="int")r.int++;
+    if(e.type==="td")r.td++;else if(e.type==="pat1"||e.type==="pat2")r.conv+=+e.pts||0;
     r.pts+=+e.pts||0});
   return Object.values(agg)}
 function viewScorers(){const c=cfg();const gname=k=>(c.grades.find(g=>g.key===k)||{}).name||k;
@@ -488,13 +486,11 @@ function viewScorers(){const c=cfg();const gname=k=>(c.grades.find(g=>g.key===k)
   const rows=scorerRows(S.scorerGrade);
   const tdRows=rows.filter(r=>r.td>0).sort((a,b)=>(b.td-a.td)||(b.pts-a.pts));
   const ptRows=rows.filter(r=>r.pts>0).sort((a,b)=>(b.pts-a.pts)||(b.td-a.td));
-  const intRows=rows.filter(r=>r.int>0).sort((a,b)=>b.int-a.int);
   const tbl=(list,cols,empty)=>list.length?'<div class="tablewrap"><table><thead><tr><th>#</th><th class="l">Player</th><th class="l hm">Team</th>'+(S.scorerGrade==="all"?'<th class="l hm">Grade</th>':'')+cols.map(c=>'<th>'+c[0]+'</th>').join("")+'</tr></thead><tbody>'+
     list.slice(0,25).map((r,i)=>'<tr><td>'+(i+1)+'</td><td class="l team">'+(r.n?'<span class="muted">#'+esc(r.n)+'</span> ':'')+esc(r.name||"Unnamed")+'<div class="sm small muted">'+esc(r.team)+(S.scorerGrade==="all"?' · '+esc(gname(r.grade)):'')+'</div></td><td class="l hm">'+esc(r.team)+'</td>'+(S.scorerGrade==="all"?'<td class="l hm">'+esc(gname(r.grade))+'</td>':'')+cols.map(c=>'<td class="'+(c[2]?"pts":"")+'">'+r[c[1]]+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':'<div class="empty">'+empty+'</div>';
   return chips+
-    '<section class="card stack"><h2>Most touchdowns</h2>'+tbl(tdRows,[["TD","td",1],["Conv pts","conv"],["Total pts","pts"]],"No touchdowns recorded yet. They appear here as referees log them.")+'</section>'+
-    '<section class="card stack"><h2>Most points</h2>'+tbl(ptRows,[["Pts","pts",1],["TD","td"],["Conv pts","conv"]],"No points recorded yet.")+'</section>'+
-    '<section class="card stack"><h2>Most interceptions</h2>'+tbl(intRows,[["INT","int",1]],"No interceptions recorded yet.")+'</section>'}
+    '<section class="card stack"><h2>Most touchdowns</h2>'+tbl(tdRows,[["TD","td",1],["Extra pts","conv"],["Total pts","pts"]],"No touchdowns recorded yet. They appear here as referees log them.")+'</section>'+
+    '<section class="card stack"><h2>Most points</h2>'+tbl(ptRows,[["Pts","pts",1],["TD","td"],["Extra pts","conv"]],"No points recorded yet.")+'</section>'}
 
 function viewRefList(){const c=cfg();
   if(!S.cfgLoaded&&S.state!=="off")return '<div class="empty">Loading…</div>';
@@ -560,7 +556,7 @@ function viewConsole(){if(!S.authUser)return viewLogin();if(!isRef())return view
   const tp=k=>TYPES[k].key?(+c.scoring[TYPES[k].key]||0):0;
   const side=(s,name)=>'<div class="side"><div class="lab">'+esc(name)+'</div>'+
     '<button class="sbtn td" data-act="score" data-side="'+s+'" data-type="td"'+(can?'':' disabled')+'>Touchdown<small>+'+tp("td")+'</small></button>'+
-    '<div class="minor">'+["pat1","pat2","int"].map(k=>'<button class="sbtn'+(k==="int"?' wide':'')+'" data-act="score" data-side="'+s+'" data-type="'+k+'"'+(can?'':' disabled')+'>'+TYPES[k].btn+'<small>'+(k==="int"?"Interception · stat only":"conversion")+'</small></button>').join("")+'</div></div>';
+    '<div class="minor">'+["pat1"].map(k=>'<button class="sbtn wide" data-act="score" data-side="'+s+'" data-type="'+k+'"'+(can?'':' disabled')+'>'+TYPES[k].btn+'<small>Extra point</small></button>').join("")+'</div></div>';
   let status='';
   if(!x.ready)status='<div class="notice">The teams for this game aren\'t decided yet. Scoring opens once the earlier games are final.</div>';
   else if(x.status==="scheduled")status='<button class="btn primary" data-act="status" data-s="live">Start game</button>';
@@ -604,7 +600,7 @@ function viewSetup(){if(!S.draft){S.draft=draftFrom();S.dirty=false}const d=S.dr
   (S.confirm==="clear"?'<button class="btn danger" data-act="clearscores">Delete all scores</button><button class="btn" data-act="unconfirm">Cancel</button>':'<button class="btn warn" data-act="confirm" data-c="clear">Clear all scores</button>')+'</div>';
   out+='<section class="card stack"><h2>Event</h2><div class="grid">'+fld("Event name","event.name",d.event.name)+fld("Date","event.date",d.event.date,"date")+fld("Venue","event.venue",d.event.venue)+'</div>'+
     '<h3>League points</h3><div class="grid">'+fld("Win","points.win",d.points.win,"number",' min="0"')+fld("Draw","points.draw",d.points.draw,"number",' min="0"')+fld("Loss","points.loss",d.points.loss,"number",' min="0"')+'</div>'+
-    '<h3>Scoring values</h3><div class="grid">'+fld("Touchdown","scoring.td",d.scoring.td,"number",' min="0"')+fld("1-pt conversion","scoring.pat1",d.scoring.pat1,"number",' min="0"')+fld("2-pt conversion","scoring.pat2",d.scoring.pat2,"number",' min="0"')+'</div>'+
+    '<h3>Scoring values</h3><div class="grid">'+fld("Touchdown","scoring.td",d.scoring.td,"number",' min="0"')+fld("Extra point","scoring.pat1",d.scoring.pat1,"number",' min="0"')+'</div>'+
     '<div class="small muted">Scoring values apply to scores entered after you save. Check them against the GEMS rules.</div></section>';
   const Sd=schedule(d);const pt=(d.pitches||[]).join(", ");const nf=pitchList(d).length;
   out+='<section class="card stack"><h2>Timetable</h2><div class="grid">'+sessionsOf(d).map((ss,si)=>fld(esc((ss.name||"Session "+(si+1))+" start ("+(Sd.info[si]?Sd.info[si].grades.join(", "):"")+")"),"sessions."+si+".start",ss.start,"time")).join("")+
