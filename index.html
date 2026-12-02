@@ -778,7 +778,7 @@ document.addEventListener("submit",async ev=>{if(ev.target.id!=="loginForm")retu
   catch(e){const c=e.code||"";S.loginErr=/email-already-in-use/.test(c)?"There's already an account for this email. Log in, or use Forgot password.":/weak-password/.test(c)?"Choose a password with at least 6 characters.":/invalid-email/.test(c)?"That doesn't look like a valid email address.":/operation-not-allowed|admin-restricted/.test(c)?"New accounts can't be created right now. Ask the organiser to set up your login.":/password|credential|user-not-found/.test(c)?"That email and password don't match.":/too-many/.test(c)?"Too many attempts. Wait a minute and try again.":"Something went wrong. Check the connection and try again."}
   render(true)});
 document.addEventListener("change",ev=>{if(ev.target.id!=="xlsxIn"||!ev.target.files[0])return;const f=ev.target.files[0];const r=new FileReader();
-  r.onload=()=>{try{const res=importWorkbook(new Uint8Array(r.result));S.draft=res.cfg;S.dirty=true;render(true);toast(res.msg)}catch(e){toast("Couldn't read that file: "+(e.message||e))}};
+  r.onload=()=>{try{const res=importWorkbook(new Uint8Array(r.result));S.draft=res.cfg;S.rosterDirty=res.dirty||{};S.dirty=true;render(true);toast(res.msg)}catch(e){toast("Couldn't read that file: "+(e.message||e))}};
   r.readAsArrayBuffer(f);ev.target.value=""});
 function importWorkbook(buf){if(!window.XLSX)throw new Error("the spreadsheet reader didn't load");
   const wb=XLSX.read(buf,{type:"array",cellDates:true});const rows=n=>wb.Sheets[n]?XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:"",raw:false,dateNF:"yyyy-mm-dd"}):[];
@@ -789,19 +789,29 @@ function importWorkbook(buf){if(!window.XLSX)throw new Error("the spreadsheet re
     if(k.startsWith("date")&&clean(r[1])){const v=clean(r[1]);const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v);d.event.date=m?m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0"):v.slice(0,10)}
     if(k==="venue"&&clean(r[1]))d.event.venue=clean(r[1]);
     /* timings come from the Setup tab, not the spreadsheet */});
+  // teams: match existing teams by grade + name so ids (and players coaches entered) are kept; listed order sets the pools
+  const key=v=>clean(v).toLowerCase();
   const teams=rows("Teams").slice(2).filter(r=>clean(r[2])&&!isEx(r[4])&&!isEx(r[6])&&gi(r[0])>=0);
   if(!teams.length)throw new Error("no teams found on the Teams tab");
-  const byG=d.grades.map(()=>[]);teams.forEach((r,i)=>byG[gi(r[0])].push({o:+r[1]||99+i,team:{name:clean(r[2]),school:[clean(r[3]),clean(r[4])].filter(Boolean).join(" · "),coachEmails:clean(r[6]),players:[]}}));
-  const warn=[];
+  const warn=[],dirty={};const byG=d.grades.map(()=>[]);
+  teams.forEach((r,i)=>{const G=d.grades[gi(r[0])];const old=(G.teams||[]).find(t=>key(t.name)===key(r[2]));
+    const school=[clean(r[3]),clean(r[4])].filter(Boolean).join(" · ");
+    const t=old?Object.assign({},old):{name:clean(r[2]),players:[],coachEmails:""};t.name=clean(r[2]);if(school)t.school=school;
+    if(clean(r[6]))t.coachEmails=clean(r[6]).split(/[,;\s]+/).filter(Boolean).join(", ");
+    t.players=old?clone(playersOf(old).length?playersOf(old):(old.players||[])):[];t._sheet=[];
+    byG[gi(r[0])].push({o:+r[1]||(1000+i),team:t})});
   d.grades.forEach((g,i)=>{if(byG[i].length){g.teams=byG[i].sort((a,b)=>a.o-b.o).map(x=>x.team);if(g.teams.length<4)warn.push(g.name+" has only "+g.teams.length+" teams (needs 4)")}});
-  let np=0;rows("Players").slice(2).forEach(r=>{const g=gi(r[0]);if(g<0||!clean(r[3]))return;if(clean(r[1])==="GEMS Wellington Academy"&&/^(Omar Haddad|Leo Smith)$/.test(clean(r[3])))return;
-    const t=d.grades[g].teams.find(t=>t.name.toLowerCase()===clean(r[1]).toLowerCase());
+  let np=0;rows("Players").slice(2).forEach(r=>{const g=gi(r[0]);if(g<0||!clean(r[3]))return;
+    const t=d.grades[g].teams.find(t=>key(t.name)===key(r[1]));
     if(!t){warn.push("player "+clean(r[3])+": team \""+clean(r[1])+"\" not on Teams tab");return}
-    t.players.push({n:clean(r[2]).replace(/\.0$/,""),name:clean(r[3])});np++});
+    t._sheet.push({n:clean(r[2]).replace(/\.0$/,"").replace(/^#/,""),name:clean(r[3])});np++});
+  ensureIds(d);
+  d.grades.forEach(g=>(g.teams||[]).forEach(t=>{if(t._sheet&&t._sheet.length){t.players=t._sheet;dirty[t.id]=true;
+      const nums=t._sheet.map(p=>p.n).filter(Boolean);const dup=nums.find((n,i)=>nums.indexOf(n)!==i);if(dup)warn.push(t.name+": shirt number "+dup+" used twice")}
+    delete t._sheet}));
   const refRows=rows("Referees").slice(2).filter(r=>clean(r[0])&&!isEx(r[0])&&!isEx(r[2]));const refs=refRows.map(r=>clean(r[0]));
   if(refs.length){d.referees=refs;d.refLines=refRows.map(r=>clean(r[0])+(clean(r[2])?", "+clean(r[2]):"")).join("\n")}
-  ensureIds(d);
-  const nt=teams.length;return{cfg:d,msg:"Loaded "+nt+" teams, "+np+" players, "+refs.length+" referees. Check, then press Save setup."+(warn.length?" Warnings: "+warn.slice(0,3).join("; "):"")}}
+  const nt=teams.length;return{cfg:d,dirty,msg:"Loaded "+nt+" teams, "+np+" players, "+refs.length+" referees. Check, then press Save setup."+(warn.length?" Warnings: "+warn.slice(0,3).join("; "):"")}}
 start();
 })();
 </script>
