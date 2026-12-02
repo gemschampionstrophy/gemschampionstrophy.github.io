@@ -193,6 +193,17 @@ body{margin:0}
 .plrow{display:grid;grid-template-columns:64px 1fr auto;gap:6px;align-items:center}
 .plrow input:first-child{text-align:center;font-weight:700}
 .linkrow{display:flex;flex-wrap:wrap;gap:6px}
+.follow{max-width:460px}
+.follow select{font-weight:600}
+.eyebrow2{font:700 11.5px/1 var(--font-b);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.followhead{border-top:4px solid var(--flag)}
+.nextgame{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px}
+tr.me td{background:var(--good);font-weight:700}
+.paths{display:flex;flex-direction:column;gap:6px}
+.path{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;grid-template-columns:88px 1fr;gap:4px 12px;align-items:baseline}
+.path b{font:800 17px/1.1 var(--font-d);text-transform:uppercase;letter-spacing:.03em}
+.path.cur{border-color:var(--flag);border-width:2px;background:var(--good)}
+@media (max-width:520px){.path{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -238,7 +249,7 @@ const CONF=window.FF_CONFIG||{};const ADMINS=(CONF.admins||[]).map(e=>String(e).
 const S={db:null,auth:null,authUser:null,loginErr:"",cfg:null,cfgLoaded:false,games:{},events:[],byGame:{},
   view:VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):"live",
   grade:+(lsGet("ff.grade")||0)||0, scorerGrade:"all", isAdmin:false, readOnly:false,
-  refName:lsGet("ff.ref")||"", refMine:lsGet("ff.mine")!=="0", openGame:null,
+  refName:lsGet("ff.ref")||"", follow:(()=>{try{return JSON.parse(lsGet("ff.follow")||"null")}catch(e){return null}})(), refMine:lsGet("ff.mine")!=="0", openGame:null,
   draft:null,dirty:false, state:"connecting", confirm:null,
   access:null, accessAll:{}, accessLoaded:false, rosters:{}, teamDraft:{}, teamDirty:{}, rosterDirty:{},
   loginMode:"login", loginMsg:"", lgEmail:"", unsubAcc:null, unsubAll:null};
@@ -404,6 +415,8 @@ function viewLive(){const c=cfg();
   if(S.state==="off")out+='<div class="notice">This site isn\'t connected to its score database yet.</div>';
   if(live.length)out+='<section class="stack"><h3>Playing now</h3><div class="livebar">'+live.map(x=>'<div class="livecard"><div class="row between small muted"><span>'+esc(x.gname)+' · '+esc(x.label)+'</span><span>'+esc(x.pitch)+'</span></div>'+
     '<div class="t"><span>'+esc(x.aT)+'</span><span>'+x.sa+'</span></div><div class="t"><span>'+esc(x.bT)+'</span><span>'+x.sb+'</span></div></div>').join("")+'</div></section>';
+  out+=followSelect(c);
+  const ft=followTeam();if(ft)return out+viewFollow(c,ft);
   out+=chips;
   const M=model(c,S.grade);
   if(!M.ok){out+='<div class="card empty">'+(M.n===0?'Teams for '+esc(M.g.name)+' haven\'t been entered yet. The organiser adds them on the Setup tab.':'This grade needs at least 4 teams to build a schedule ('+M.n+' entered so far).')+'</div>';return out}
@@ -428,6 +441,40 @@ function viewLive(){const c=cfg();
   out+='<section class="card stack"><h2>Schedule</h2><div class="games">'+M.pool.map(x=>gameRow(x,false)).join("")+'</div></section>';
   return out}
 
+/* ---------- follow one team ---------- */
+function followTeam(){const f=S.follow;if(!f)return null;const c=cfg();const gi=c.grades.findIndex(g=>g.key===f.g);if(gi<0)return null;
+  const t=gradeTeams(c.grades[gi]).find(t=>t.name===f.name);return t?{gi,name:t.name}:null}
+function followSelect(c){const ft=followTeam();
+  return '<label class="f follow">Follow a team<select id="followSel"><option value="">All teams</option>'+c.grades.map(g=>{const ts=gradeTeams(g);if(!ts.length)return "";
+    return '<optgroup label="'+esc(g.name)+'">'+ts.map(t=>{const sel=ft&&c.grades[ft.gi].key===g.key&&ft.name===t.name;return '<option value="'+esc(g.key+"|"+t.name)+'"'+(sel?' selected':'')+'>'+esc(t.name)+'</option>'}).join("")+'</optgroup>'}).join("")+'</select></label>'}
+function viewFollow(c,ft){const M=model(c,ft.gi);const name=ft.name;const g=M.g;
+  const L=(M.pools.find(p=>(M.standings[p.letter]||[]).some(r=>r.name===name))||{}).letter||"";
+  const mine=M.pool.concat(M.po).filter(x=>x.a===name||x.b===name).sort((a,b)=>a.time-b.time);
+  const next=mine.find(x=>x.status!=="final");const place=M.placings.indexOf(name);
+  let out='<section class="card stack followhead"><div class="row between"><div><div class="eyebrow2">'+esc(g.name)+(L?' · Pool '+esc(L):'')+'</div><h2>'+esc(name)+'</h2></div><button class="btn" data-act="unfollow">Show all teams</button></div>';
+  if(place>=0)out+='<div class="nextgame"><span class="pill final">Finished</span> <b>Final placing: '+ord(place+1)+'</b></div>';
+  else if(next){const opp=next.a===name?next.bT:next.aT;const live=next.status==="live";const sc=next.a===name?next.sa+' – '+next.sb:next.sb+' – '+next.sa;
+    out+='<div class="nextgame"><span class="pill'+(live?' live':'')+'">'+(live?'Playing now':'Next game')+'</span> <b>'+esc(fmtT(next.time))+' · '+esc(next.pitch)+'</b><span>v '+esc(opp)+(live?' · <b>'+sc+'</b>':'')+'</span></div>'}
+  out+='</section>';
+  out+='<section class="card stack"><h2>Games</h2><div class="games">'+mine.map(x=>gameRow(x,false)).join("")+'</div></section>';
+  if(L){out+='<section class="card stack"><h2>Pool '+esc(L)+'</h2><div class="tablewrap"><table><thead><tr><th>#</th><th class="l">Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th class="hm">PF</th><th class="hm">PA</th><th>PD</th><th>Pts</th></tr></thead><tbody>'+
+    M.standings[L].map((r,i)=>'<tr class="'+(r.name===name?"me":"")+'"><td>'+(i+1)+'</td><td class="l team">'+esc(r.name)+'</td><td>'+r.p+'</td><td>'+r.w+'</td><td>'+r.d+'</td><td>'+r.l+'</td><td class="hm">'+r.pf+'</td><td class="hm">'+r.pa+'</td><td>'+((r.pf-r.pa)>0?"+":"")+(r.pf-r.pa)+'</td><td class="pts">'+r.pts+'</td></tr>').join("")+
+    '</tbody></table></div><div class="small muted">Ranked by points, then head-to-head (if two teams are level), then point difference, then points scored.</div></section>'}
+  // possible play-off path, by finishing position in the pool
+  if(L&&!mine.some(x=>x.pool==="KO")){const sh=gradeShape(g);const li=sh.pools.findIndex(p=>p.letter===L);const size=sh.pools[li].teams.length;
+    const byId=code=>M.po.find(x=>x.id===g.key+"-"+code);const rows=M.standings[L]||[];const played=rows.some(r=>r.p>0);const cur=rows.findIndex(r=>r.name===name)+1;
+    let paths='';
+    for(let pos=1;pos<=size;pos++){let what="",when="";
+      if(M.fmt==="p3"&&sh.pools.length===4){const sfn=(li===0||li===3)?1:2;const oli=[3,2,1,0][li];const sf=byId("T"+pos+"S"+sfn),fin=byId("T"+pos+"F");const lo=(pos-1)*4+1;if(!sf||!fin)continue;
+        what=ord(lo)+'–'+ord(lo+3)+' semi-final v '+esc(posLabel(PL[oli],pos));
+        when=esc(fmtT(sf.time))+' · '+esc(sf.pitch)+'. Then '+(pos===1?'the Final or the 3rd/4th place game':'the '+ord(lo)+'/'+ord(lo+1)+' or '+ord(lo+2)+'/'+ord(lo+3)+' place game')+' at '+esc(fmtT(fin.time))+'.'}
+      else if(sh.pools.length===2){const x=byId("X"+pos);if(!x)continue;const pl=(pos-1)*2+1;
+        what=(pos===1?'Final':ord(pl)+'/'+ord(pl+1)+' place game')+' v '+esc(posLabel(PL[1-li],pos));when=esc(fmtT(x.time))+' · '+esc(x.pitch)}
+      else continue;
+      const isCur=played&&pos===cur;
+      paths+='<div class="path'+(isCur?' cur':'')+'"><b>If '+ord(pos)+'</b><div><div>'+what+'</div><div class="small muted">'+when+(isCur?' · <b>current position</b>':'')+'</div></div></div>'}
+    if(paths)out+='<section class="card stack"><h2>Play-off path</h2><div class="small muted">Where '+esc(name)+' plays after the pools depends on where they finish in Pool '+esc(L)+'.</div><div class="paths">'+paths+'</div></section>'}
+  return out}
 function scorerRows(filter){const c=cfg();const agg={};
   S.events.forEach(e=>{if(!e.player||(!e.player.n&&!e.player.name))return;if(filter!=="all"&&e.grade!==filter)return;
     const k=e.grade+"|"+e.team+"|"+(e.player.n||"")+"|"+(e.player.name||"");
@@ -638,6 +685,7 @@ async function setStatus(gid,status){if(!S.db)return;try{await S.db.doc("games/"
 document.addEventListener("click",async ev=>{const el=ev.target.closest("[data-act]");if(!el)return;const a=el.dataset.act;
   if(a==="view"){S.view=el.dataset.v;S.openGame=null;S.confirm=null;try{history.replaceState(null,"","#"+S.view)}catch(e){location.hash=S.view}render(true);window.scrollTo(0,0)}
   else if(a==="logout"){try{await S.auth.signOut()}catch(e){}S.openGame=null;if(S.view==="setup")S.view="live";render(true)}
+  else if(a==="unfollow"){S.follow=null;lsSet("ff.follow","null");render();window.scrollTo(0,0)}
   else if(a==="grade"){S.grade=+el.dataset.g;lsSet("ff.grade",String(S.grade));render()}
   else if(a==="sgrade"){S.scorerGrade=el.dataset.g;render()}
   else if(a==="open"){S.openGame=el.dataset.id;S.confirm=null;render();window.scrollTo(0,0)}
@@ -672,6 +720,9 @@ document.addEventListener("click",async ev=>{const el=ev.target.closest("[data-a
       for(const id of Object.keys(S.games)){await S.db.doc("games/"+id).delete()}toast("Cleared "+n+" score entries")}catch(e){writeErr(e)}render(true)}
 });
 document.addEventListener("change",ev=>{const el=ev.target;
+  if(el.id==="followSel"){const v=el.value;if(!v){S.follow=null}else{const k=v.indexOf("|");S.follow={g:v.slice(0,k),name:v.slice(k+1)};
+      const gi=cfg().grades.findIndex(g=>g.key===S.follow.g);if(gi>=0){S.grade=gi;lsSet("ff.grade",String(gi))}}
+    lsSet("ff.follow",JSON.stringify(S.follow));render();return}
   if(el.dataset.act==="refname"){S.refName=el.value;lsSet("ff.ref",S.refName);render()}
   else if(el.dataset.act==="mine"){S.refMine=el.checked;lsSet("ff.mine",el.checked?"1":"0");render()}
   else if(el.dataset.bind&&el.tagName==="SELECT"&&S.draft){setPath(S.draft,el.dataset.bind,el.value);markDirty();if(setupSig(S.draft)!==S.sig){const y=window.scrollY;render(true);window.scrollTo(0,y)}}
