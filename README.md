@@ -15,8 +15,8 @@ The public website for the GEMS flag football tournament. It shows live scores, 
 1. **Firebase settings.** Paste the `firebaseConfig` values into `firebase-config.js`, and put the organiser email(s) in `admins`.
 2. **Security rules.** In Firebase, go to Firestore Database → Rules. Paste in the contents of `firestore.rules` with the same organiser email(s) in place of `ADMIN_EMAIL`, then click Publish.
 3. **Logins.** In Firebase, go to Authentication → Users → Add user, and add one for each organiser and referee. Sign-up should be switched off under Authentication → Settings → User actions.
-4. **Authorised domain.** In Firebase, go to Authentication → Settings → Authorized domains and add `<your-github-username>.github.io`.
-5. **Hosting.** In the GitHub repository, go to Settings → Pages. Under Build and deployment, choose "Deploy from a branch", branch `main`, folder `/ (root)`. The site goes live at `https://<your-github-username>.github.io/gems-flag-football/`.
+4. **Authorised domain.** In Firebase, go to Authentication → Settings → Authorized domains and add `gemschampionstrophy.github.io`.
+5. **Hosting.** In the GitHub repository, go to Settings → Pages. Under Build and deployment, choose "Deploy from a branch", branch `main`, folder `/ (root)`. The site is live at **https://gemschampionstrophy.github.io**.
 
 ## Before the event
 
