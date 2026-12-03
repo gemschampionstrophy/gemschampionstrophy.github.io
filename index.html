@@ -298,8 +298,10 @@ function schedule(c){
   const P=pitchList(c),len=+c.slot||30,at={},info=[];
   sessionsOf(c).forEach((ss,si)=>{const st=toMin(ss.start);const per={};const gs=c.grades.filter(g=>sessionIndex(c,g)===si);
     gs.forEach(g=>{const sh=gradeShape(g);if(!sh.ok)return;const R=ROUNDS[sh.fmt];
-      sh.pools.forEach(p=>p.rounds.forEach((gm,ri)=>gm.forEach((pair,m)=>{const r=R.pool[ri]||(ri+1);(per[r]=per[r]||[]).push(g.key+"-"+p.letter+(ri+1)+(m+1))})))});
-    gs.forEach(g=>{koShape(gradeShape(g)).sort((a,b)=>(a.place||0)-(b.place||0)).forEach(k=>{(per[k.round]=per[k.round]||[]).push(g.key+"-"+k.code)})});
+      sh.pools.forEach(p=>p.rounds.forEach((gm,ri)=>gm.forEach((pair,m)=>{const r=R.pool[ri]||(ri+1);(per[r]=per[r]||[]).push({id:g.key+"-"+p.letter+(ri+1)+(m+1),pri:10000})})))});
+    // play-off games get the first fields, most important first: 1st-4th semis and Finals on Field 1 upward, then 3rd/4th, 5th-8th and so on
+    gs.forEach(g=>{koShape(gradeShape(g)).forEach(k=>{const top=k.place||((k.pos-1)*4+1);(per[k.round]=per[k.round]||[]).push({id:g.key+"-"+k.code,pri:top})})});
+    Object.keys(per).forEach(r=>{per[r]=per[r].map((x,i)=>({...x,i})).sort((a,b)=>(a.pri-b.pri)||(a.i-b.i)).map(x=>x.id)});
     const rounds=Math.max(0,...Object.keys(per).map(Number));let peak=0;
     for(let r=1;r<=rounds;r++){(per[r]||[]).forEach((id,f)=>{at[id]={time:st+(r-1)*len,pitch:P[f]||("Extra field "+(f+1-P.length)),round:r,session:si}});peak=Math.max(peak,(per[r]||[]).length)}
     info.push({name:ss.name||"",start:st,end:st+rounds*len,rounds,peak,grades:gs.map(g=>g.name)})});
