@@ -10,5 +10,7 @@ window.FF_CONFIG = {
     appId: "1:848333855721:web:3412142fb2e3a7010f0978"
   },
   // Logins listed here see the Setup tab. They must also be listed in firestore.rules.
-  admins: ["dallen.olson@gmail.com", "gems-claude@gemsclaude.com"]
+  admins: ["dallen.olson@gmail.com", "gems-claude@gemsclaude.com"],
+  // Only these logins see "Reset game" on the referee screen.
+  resetAdmins: ["dallen.olson@gmail.com"]
 };

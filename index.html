@@ -247,7 +247,7 @@ function defaultCfg(){return{
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 const VIEWS=["live","scorers","ref","team","setup"];
-const CONF=window.FF_CONFIG||{};const ADMINS=(CONF.admins||[]).map(e=>String(e).toLowerCase());
+const CONF=window.FF_CONFIG||{};const RESETTERS=(CONF.resetAdmins||[]).map(e=>String(e).toLowerCase());const ADMINS=(CONF.admins||[]).map(e=>String(e).toLowerCase());
 const S={db:null,auth:null,authUser:null,loginErr:"",cfg:null,cfgLoaded:false,games:{},events:[],byGame:{},
   view:VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):"live",
   grade:+(lsGet("ff.grade")||0)||0, scorerGrade:"all", isAdmin:false, readOnly:false,
@@ -584,12 +584,17 @@ function viewConsole(){if(!S.authUser)return viewLogin();if(!isRef())return view
   else if(x.status==="live")status=(S.confirm==="end"?'<span class="small">Final score '+x.sa+' – '+x.sb+'?</span><button class="btn danger" data-act="status" data-s="final">Yes, end game</button><button class="btn" data-act="unconfirm">Cancel</button>':'<button class="btn warn" data-act="confirm" data-c="end">End game</button>')+
     (x.pool==="KO"&&x.sa===x.sb?'<span class="small muted">Playoff games need a winner. Keep scoring through overtime.</span>':'');
   else status='<span class="pill final">Final</span><span class="small muted">Scores are locked.</span><button class="btn" data-act="status" data-s="live">Reopen to correct</button>';
+  // reset: organiser's personal login only (firebase-config.js resetAdmins)
+  const canReset=S.db&&S.authUser&&RESETTERS.includes(myEmail())&&(x.status!=="scheduled"||x.ev.length);
+  const reset=!canReset?'':S.confirm==="reset"
+    ?'<div class="notice stack"><div><b>Reset this game?</b> This deletes all '+x.ev.length+' score '+(x.ev.length===1?'entry':'entries')+' and sets the game back to not started.'+(x.status==="final"?' Any play-off game that depends on this result goes back to waiting, so check it hasn\'t been scored yet.':'')+'</div><div class="linkrow"><button class="btn danger" data-act="resetgame">Yes, reset game</button><button class="btn" data-act="unconfirm">Cancel</button></div></div>'
+    :'<div class="row"><button class="btn warn" data-act="confirm" data-c="reset">Reset game</button><span class="small muted">Organiser only</span></div>';
   const log=x.ev.slice().reverse();
   return '<div class="row"><button class="btn" data-act="back">← All games</button><span class="small muted">'+esc(x.gname)+' · '+esc(x.label)+' · '+esc(fmtT(x.time))+' · '+esc(x.pitch)+(S.refName?' · Ref: '+esc(S.refName):'')+'</span></div>'+
   (S.readOnly?'<div class="notice">This login can\'t enter scores. Ask the organiser to check your referee account.</div>':'')+
   (!S.refName&&(c.referees||[]).length?'<div class="notice">Choose your name on the Referee tab so your entries are signed.</div>':'')+
   '<section class="card console stack"><div class="score"><div><div class="nm">'+esc(x.aT)+'</div><div class="big">'+x.sa+'</div></div><div class="vs">'+statusPill(x)+'</div><div><div class="nm">'+esc(x.bT)+'</div><div class="big">'+x.sb+'</div></div></div>'+
-  '<div class="row">'+status+'</div>'+
+  '<div class="row">'+status+'</div>'+reset+
   '<div class="sides">'+side("A",x.aT)+side("B",x.bT)+'</div></section>'+
   '<section class="card stack"><h3>Game log</h3>'+(log.length?'<div class="log">'+log.map(e=>{const t=TYPES[e.type]||{btn:e.type};
     return '<div class="it"><div class="ty">'+esc(t.btn)+'</div><div class="who"><div><b>'+esc(e.team)+'</b>'+(e.pts?' +'+e.pts:'')+'</div><div class="small muted">'+(e.player&&(e.player.n||e.player.name)?(e.player.n?'#'+esc(e.player.n)+' ':'')+esc(e.player.name||""):'Player not recorded')+' · '+new Date(e.ts).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+(e.ref?' · '+esc(e.ref):'')+'</div></div>'+
@@ -717,6 +722,8 @@ document.addEventListener("click",async ev=>{const el=ev.target.closest("[data-a
     else if(a==="pickother"){const v=($("#otherNum").value||"").trim().replace("#","");if(!v){$("#otherNum").focus();return}
       const r=rosterFor(x.gi,p.side==="A"?x.a:x.b).find(r=>r.n===v);player={n:v,name:r?r.name:""}}
     S.sheet=null;renderSheet();await addEvent(p.gid,p.side,p.type,player)}
+  else if(a==="resetgame"){S.confirm=null;const id=S.openGame;const x=findGame(id);if(!S.db||!x||!RESETTERS.includes(myEmail()))return;el.disabled=true;el.textContent="Resetting…";
+    try{for(const e of x.ev)await S.db.collection("events").doc(e.id).delete();await S.db.doc("games/"+id).delete();toast("Game reset: back to not started")}catch(e){writeErr(e)}render(true)}
   else if(a==="del"){S.confirm=null;try{await S.db.collection("events").doc(el.dataset.id).delete()}catch(e){writeErr(e)}render()}
   else if(a==="addteam"){const g=S.draft.grades[+el.dataset.g];g.teams=g.teams||[];g.teams.push(ensureIds({grades:[{key:g.key,teams:[{name:"",school:"",players:[],coachEmails:""}]}]}).grades[0].teams[0]);markDirty();render(true)}
   else if(a==="rmteam"){S.draft.grades[+el.dataset.g].teams.splice(+el.dataset.t,1);markDirty();render(true)}
