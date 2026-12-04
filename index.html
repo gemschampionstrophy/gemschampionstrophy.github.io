@@ -191,6 +191,10 @@ body{margin:0}
 .login{max-width:420px}
 .plist{display:flex;flex-direction:column;gap:6px}
 .plrow{display:grid;grid-template-columns:64px 1fr auto;gap:6px;align-items:center}
+.plrow .acts{display:flex;gap:6px;align-items:center}
+.plrow .mv{width:auto;max-width:190px;font-size:13px}
+.plrow>*{min-width:0}.plrow .mv{min-width:0}
+@media (max-width:620px){.plrow{grid-template-columns:56px minmax(0,1fr)}.plrow .acts{grid-column:2;justify-content:flex-end;min-width:0}.plrow .acts:empty{display:none}.plrow .mv{flex:1 1 0;width:0;max-width:none}}
 .plrow input:first-child{text-align:center;font-weight:700}
 .linkrow{display:flex;flex-wrap:wrap;gap:6px}
 .follow{max-width:460px}
@@ -538,7 +542,7 @@ function viewTeam(){if(!S.authUser)return viewLogin();const c=cfg();const ids=my
     if(!S.teamDirty[id]||!S.teamDraft[id])S.teamDraft[id]=clone(playersOf(f.t));const P=S.teamDraft[id];const r=S.rosters[id];
     const can=!c.rosterLock&&(S.authUser.emailVerified||S.isAdmin);const dis=can?'':' disabled';
     out+='<section class="card stack"><div class="row between"><div><h2>'+esc(f.t.name)+'</h2><div class="small muted">'+esc(f.g.name)+(f.t.school?' · '+esc(f.t.school):'')+'</div></div><span class="pill">'+P.length+' player'+(P.length===1?'':'s')+'</span></div>'+
-      '<div class="plist">'+(P.length?P.map((p,i)=>'<div class="plrow"><input aria-label="Shirt number" inputmode="numeric" maxlength="3" data-tp="'+esc(id)+'|'+i+'|n" value="'+esc(p.n)+'" placeholder="#"'+dis+'><input aria-label="Player name" data-tp="'+esc(id)+'|'+i+'|name" value="'+esc(p.name)+'" placeholder="Player name"'+dis+'>'+(can?'<button class="btn" data-act="tprm" data-id="'+esc(id)+'" data-i="'+i+'" aria-label="Remove player '+(i+1)+'">Remove</button>':'<span></span>')+'</div>').join(""):'<div class="muted small">No players yet. Add your first player below.</div>')+'</div>';
+      '<div class="plist">'+(P.length?P.map((p,i)=>'<div class="plrow"><input aria-label="Shirt number" inputmode="numeric" maxlength="3" data-tp="'+esc(id)+'|'+i+'|n" value="'+esc(p.n)+'" placeholder="#"'+dis+'><input aria-label="Player name" data-tp="'+esc(id)+'|'+i+'|name" value="'+esc(p.name)+'" placeholder="Player name"'+dis+'>'+'<div class="acts">'+(can&&ids.length>1?'<select class="mv" data-mv="'+esc(id)+'|'+i+'" aria-label="Move '+esc(p.name||'player')+' to another team"><option value="">Move to…</option>'+ids.filter(o=>o!==id).map(o=>{const t=findTeam(o,c);return t?'<option value="'+esc(o)+'">'+esc(t.t.name)+(t.g.key!==f.g.key?' ('+esc(t.g.name)+')':'')+'</option>':''}).join("")+'</select>':'')+(can?'<button class="btn" data-act="tprm" data-id="'+esc(id)+'" data-i="'+i+'" aria-label="Remove player '+(i+1)+'">Remove</button>':'')+'</div>'+'</div>').join(""):'<div class="muted small">No players yet. Add your first player below.</div>')+'</div>';
     if(can)out+='<div class="row"><button class="btn" data-act="tpadd" data-id="'+esc(id)+'">+ Add player</button><span style="flex:1"></span><button class="btn primary" data-act="tpsave" data-id="'+esc(id)+'"'+(S.teamDirty[id]?'':' disabled')+'>'+(S.teamDirty[id]?'Save team list':'Saved')+'</button></div>';
     if(r&&r.ts)out+='<div class="small muted">Last saved '+esc(new Date(r.ts).toLocaleString([],{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))+'</div>';
     const games=allGames(c).filter(x=>x.a===f.t.name||x.b===f.t.name).sort((a,b)=>a.time-b.time);
@@ -546,6 +550,15 @@ function viewTeam(){if(!S.authUser)return viewLogin();const c=cfg();const ids=my
     out+='</section>'});
   return out}
 function markTeamDirty(id){if(!S.teamDirty[id]){S.teamDirty[id]=true;const b=document.querySelector('[data-act="tpsave"][data-id="'+id+'"]');if(b){b.disabled=false;b.textContent="Save team list"}}}
+async function movePlayer(from,i,to){const ff=findTeam(from),ft=findTeam(to);if(!ff||!ft||!S.db)return;
+  if(S.teamDirty[from]||S.teamDirty[to]){toast("Save your changes to "+(S.teamDirty[from]?ff.t.name:ft.t.name)+" first, then move the player.");render(true);return}
+  const src=clone(playersOf(ff.t)),dst=clone(playersOf(ft.t));const p=src[i];if(!p)return;
+  if(p.n&&dst.some(q=>q.n===p.n)){toast("Shirt number "+p.n+" is already used in "+ft.t.name+". Change the number first.");render(true);return}
+  src.splice(i,1);dst.push(p);
+  // write the destination first: if the second write fails, the player is listed twice rather than lost
+  try{await S.db.collection("rosters").doc(to).set({grade:ft.g.key,team:ft.t.name,players:dst,ts:Date.now()});
+    await S.db.collection("rosters").doc(from).set({grade:ff.g.key,team:ff.t.name,players:src,ts:Date.now()});
+    S.teamDraft[from]=null;S.teamDraft[to]=null;toast("Moved "+(p.name||"player")+" to "+ft.t.name);render(true)}catch(e){writeErr(e);render(true)}}
 async function saveTeam(id){const f=findTeam(id);if(!f||!S.db)return;
   const P=(S.teamDraft[id]||[]).map(p=>({n:String(p.n||"").trim().replace(/^#/,""),name:String(p.name||"").trim()})).filter(p=>p.n||p.name);
   const nums=P.map(p=>p.n).filter(Boolean);const dup=nums.find((n,i)=>nums.indexOf(n)!==i);
@@ -718,6 +731,7 @@ document.addEventListener("click",async ev=>{const el=ev.target.closest("[data-a
       for(const id of Object.keys(S.games)){await S.db.doc("games/"+id).delete()}toast("Cleared "+n+" score entries")}catch(e){writeErr(e)}render(true)}
 });
 document.addEventListener("change",ev=>{const el=ev.target;
+  if(el.dataset&&el.dataset.mv){const [from,i]=el.dataset.mv.split("|");if(el.value){el.disabled=true;movePlayer(from,+i,el.value)}return}
   if(el.id==="followSel"){const v=el.value;if(!v){S.follow=null}else{const k=v.indexOf("|");S.follow={g:v.slice(0,k),name:v.slice(k+1)};
       const gi=cfg().grades.findIndex(g=>g.key===S.follow.g);if(gi>=0){S.grade=gi;lsSet("ff.grade",String(gi))}}
     lsSet("ff.follow",JSON.stringify(S.follow));render();return}
