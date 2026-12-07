@@ -12,12 +12,12 @@ service cloud.firestore {
       return signedIn() && email() in ['dallen.olson@gmail.com', 'gems-claude@gemsclaude.com'];
     }
     // Coaches and referees are listed by the organiser in /access/{email}.
-    // Their email must be confirmed, because anyone can create an account.
+    // Email confirmation is not required (turned off 7 Dec 2026 so coaches can start straight away).
     function accessPath() {
       return /databases/$(database)/documents/access/$(email());
     }
     function hasAccess() {
-      return signedIn() && request.auth.token.email_verified == true && exists(accessPath());
+      return signedIn() && exists(accessPath());
     }
     function isReferee() {
       return isAdmin() || (hasAccess() && get(accessPath()).data.referee == true);
