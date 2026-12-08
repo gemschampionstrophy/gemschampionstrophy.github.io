@@ -504,7 +504,7 @@ function viewRefList(){const c=cfg();
   if(!isRef())return viewAccount();
   let out='<section class="card stack"><div class="row between"><h2>Referee</h2><span class="row small muted">'+esc(S.authUser.email||"")+'<button class="btn" data-act="logout">Log out</button></span></div>'+verifyNotice();
   if(S.readOnly)out+='<div class="notice">This login can\'t enter scores. Ask the organiser to check your referee account.</div>';
-  out+='<div class="grid"><label class="f">Your name<select id="refSel" data-act="refname"><option value="">Choose your name…</option>'+
+  if(refs.length)out+='<div class="grid"><label class="f">Your name<select id="refSel" data-act="refname"><option value="">Choose your name…</option>'+
     refs.map(r=>'<option'+(r===S.refName?' selected':'')+'>'+esc(r)+'</option>').join("")+'</select></label></div>';
   if(refs.length)out+='<label class="row small"><input type="checkbox" id="mineBox" data-act="mine" style="width:auto"'+(S.refMine?' checked':'')+'> Show only games assigned to me</label>';
   out+='</section>';
