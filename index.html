@@ -315,8 +315,13 @@ function gameObj(c,gkey,id,label,pool,time,pitch,a,b,aPh,bPh){
   const ev=S.byGame[id]||[];let sa=0,sb=0;ev.forEach(e=>{if(e.side==="A")sa+=+e.pts||0;else sb+=+e.pts||0});
   const gd=S.games[id];const status=(gd&&gd.status)||(ev.length?"live":"scheduled");
   return{id,gkey,label,pool,time,pitch,a,b,aT:a||aPh,bT:b||bPh,ready:!!(a&&b),sa,sb,ev,status,ref:(c.assign||{})[id]||""}}
-function winnerOf(g){return g&&g.status==="final"&&g.ready&&g.sa!==g.sb?(g.sa>g.sb?g.a:g.b):null}
-function loserOf(g){return g&&g.status==="final"&&g.ready&&g.sa!==g.sb?(g.sa>g.sb?g.b:g.a):null}
+// play-off games level at full time: the team with the better pool point difference goes through (then pool points scored)
+const POOLROWS={};
+function tieSide(g){const R=POOLROWS[g.gkey]||{};const A=R[g.a],B=R[g.b];if(!A||!B)return 0;
+  return Math.sign(((A.pf-A.pa)-(B.pf-B.pa))||(A.pf-B.pf)||(B.order-A.order))}
+function koSide(g){if(!(g&&g.status==="final"&&g.ready))return 0;if(g.sa!==g.sb)return g.sa>g.sb?1:-1;return /^Pool/.test(g.label||"")?0:tieSide(g)}
+function winnerOf(g){const s=koSide(g);return s>0?g.a:s<0?g.b:null}
+function loserOf(g){const s=koSide(g);return s>0?g.b:s<0?g.a:null}
 function cmpRow(x,y){return (y.pts-x.pts)||((y.pf-y.pa)-(x.pf-x.pa))||(y.pf-x.pf)||(x.order-y.order)}
 // pool order: points; two teams level -> head-to-head; otherwise point difference, points scored
 function rankPool(list,h2h){list.sort(cmpRow);const out=[];let i=0;
@@ -338,6 +343,7 @@ function model(c,gi){
   M.pool.forEach(x=>{if(x.status!=="final")return;const A=rows[x.a],B=rows[x.b];if(!A||!B)return;
     A.p++;B.p++;A.pf+=x.sa;A.pa+=x.sb;B.pf+=x.sb;B.pa+=x.sa;const r=Math.sign(x.sa-x.sb);h2h[x.a+"|"+x.b]=r;h2h[x.b+"|"+x.a]=-r;
     if(r>0){A.w++;B.l++;A.pts+=W;B.pts+=Ls}else if(r<0){B.w++;A.l++;B.pts+=W;A.pts+=Ls}else{A.d++;B.d++;A.pts+=D;B.pts+=D}});
+  POOLROWS[g.key]=rows;
   M.pools.forEach(p=>{M.standings[p.letter]=rankPool(Object.values(rows).filter(r=>r.pool===p.letter),h2h);
     poolDone[p.letter]=M.pool.filter(x=>x.pool===p.letter).every(x=>x.status==="final");
     const top=M.standings[p.letter][0];if(top&&top.p>0)M.cup.add(top.name)});
